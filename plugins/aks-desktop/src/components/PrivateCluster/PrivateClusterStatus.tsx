@@ -3,11 +3,13 @@
 
 import { Icon } from '@iconify/react';
 import { useTranslation } from '@kinvolk/headlamp-plugin/lib';
-import { Box, Typography } from '@mui/material';
+import { Box, Button, Typography } from '@mui/material';
 import React from 'react';
+import { usePreviewFeatures } from '../../hooks/usePreviewFeatures';
 import { isPrivateApiServerHost } from '../../utils/azure/aksPrivateAccess';
 import type { ClusterSettings } from '../../utils/shared/clusterSettings';
 import { useClusterSettingsValue } from '../../utils/shared/clusterSettingsStore';
+import BastionPickerDialog from './BastionPickerDialog';
 
 /** The cluster fields this status reads from Headlamp's cluster list. */
 interface PrivateClusterStatusProps {
@@ -19,6 +21,40 @@ interface PrivateClusterStatusProps {
 /** Reads the private fact, ignoring Arc clusters, whose server is a local proxy. */
 const selectPrivateFact = (settings: ClusterSettings): boolean | undefined =>
   settings.clusterType === 'aksarc' ? false : settings.privateApiServer;
+const selectSubscription = (settings: ClusterSettings) =>
+  settings.azureRegistration?.subscriptionId;
+const selectResourceGroup = (settings: ClusterSettings) =>
+  settings.azureRegistration?.resourceGroup;
+const selectBastionName = (settings: ClusterSettings) => settings.bastion?.name;
+
+function BastionStatusActions({ clusterName }: { clusterName: string }) {
+  const { t } = useTranslation();
+  const subscriptionId = useClusterSettingsValue(clusterName, selectSubscription);
+  const resourceGroup = useClusterSettingsValue(clusterName, selectResourceGroup);
+  const bastionName = useClusterSettingsValue(clusterName, selectBastionName);
+  const [open, setOpen] = React.useState(false);
+  const close = React.useCallback(() => setOpen(false), []);
+  if (!subscriptionId || !resourceGroup) return null;
+  return (
+    <>
+      {bastionName && (
+        <Typography variant="body2">{t('via {{bastion}}', { bastion: bastionName })}</Typography>
+      )}
+      <Button size="small" onClick={() => setOpen(true)}>
+        {t('Find Bastions')}
+      </Button>
+      {open && (
+        <BastionPickerDialog
+          key={JSON.stringify([subscriptionId, resourceGroup])}
+          clusterName={clusterName}
+          subscriptionId={subscriptionId}
+          resourceGroup={resourceGroup}
+          onClose={close}
+        />
+      )}
+    </>
+  );
+}
 
 /**
  * Adds a lock to Headlamp's status for private AKS clusters. The row error has
@@ -33,6 +69,7 @@ export default function PrivateClusterStatus({
   defaultStatus,
 }: PrivateClusterStatusProps): React.ReactElement | null {
   const { t } = useTranslation();
+  const { bastionTunnel } = usePreviewFeatures();
   const fact = useClusterSettingsValue(cluster?.name ?? '', selectPrivateFact);
 
   if (!cluster?.name) {
@@ -58,6 +95,7 @@ export default function PrivateClusterStatus({
         <Icon icon="mdi:lock-outline" width={16} />
       </Box>
       {defaultStatus ?? <Typography variant="body2">{privateLabel}</Typography>}
+      {bastionTunnel && <BastionStatusActions key={cluster.name} clusterName={cluster.name} />}
     </Box>
   );
 }
